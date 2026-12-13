@@ -1,0 +1,14 @@
+.env*
+.dev.vars*
+.wrangler/
+node_modules/
+wrangler.jsonc
+*.sqlite*
+*.db
+*.db-*
+*.pem
+*.key
+*.csv
+*.xlsx
+dist/
+outputs/
