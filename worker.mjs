@@ -40,6 +40,7 @@ const html = `<!doctype html>
 <button type="button" id="delete-product" hidden>刪除產品</button>
 </form></details>
 <p>這份產品清單是公開共用的，任何訪客都可以編輯。</p>
+<p><small>版本 2026-12-13</small></p>
 <p id="status" role="status"></p>
 </main><script type="module">
 const product = document.querySelector('#product');
