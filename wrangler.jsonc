@@ -1,0 +1,14 @@
+{
+  "name": "momo",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-10",
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "momo-products",
+      "database_id": "57ec2089-d524-470e-a1bc-ae6a6c9cceed",
+      "migrations_dir": "migrations"
+    }
+  ]
+}

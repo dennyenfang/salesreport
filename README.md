@@ -12,7 +12,15 @@
 
 部署後，任何能開啟網站的人都能查看合約價與成本，並新增、修改或刪除共用產品。請依這個公開範圍決定可輸入的資料。
 
-## 部署到自己的 Cloudflare
+## 正式站自動部署
+
+正式站為 [momo.dennyenfang.workers.dev](https://momo.dennyenfang.workers.dev/)。根目錄的 `wrangler.jsonc` 指定現有 Worker `momo`，並將 `DB` 綁到正式站的 D1 資料庫 `momo-products`。
+
+在 Cloudflare 控制台開啟 **Workers & Pages → momo → Settings → Builds → Connect**，連接 `dennyenfang/salesreport`，將正式分支設定為 `main`，根目錄使用儲存庫根目錄。建置指令留空，部署指令使用預設的 `npx wrangler deploy`。
+
+連接完成後，每次推送到 `main`，Cloudflare Workers Builds 都會自動部署到正式站。自動部署只發布 Worker，資料庫遷移需另行管理。可在 Cloudflare 的 **Deployments** 查看結果。[Cloudflare Workers Builds 文件](https://developers.cloudflare.com/workers/ci-cd/builds/)
+
+## 部署獨立副本
 
 先安裝 Node.js（LTS），並在儲存庫根目錄執行：
 
@@ -21,13 +29,13 @@ npx wrangler login
 npx wrangler d1 create momo-products
 ```
 
-若已有要沿用的 D1 資料庫，直接從 Cloudflare 控制台取得它的名稱及 ID。複製 `wrangler.example.jsonc` 為 `wrangler.jsonc`，將 `database_id` 替換成該資料庫的 ID，並核對 `database_name`。保留綁定名稱 `DB`。如要建立獨立網站，請把 `name` 改成帳號內尚未使用的 Worker 名稱。
+將 `wrangler.example.jsonc` 複製為 `wrangler.copy.jsonc`，填入副本的 `database_id` 和 `database_name`，保留綁定名稱 `DB`，並把 `name` 改成帳號內尚未使用的 Worker 名稱。
 
 ### 本機試跑
 
 ```sh
-npx wrangler d1 migrations apply DB --local
-npx wrangler dev
+npx wrangler d1 migrations apply DB --local --config wrangler.copy.jsonc
+npx wrangler dev --config wrangler.copy.jsonc
 ```
 
 開啟 Wrangler 顯示的本機網址。本機產品資料和正式站的 D1 資料分開。
@@ -35,8 +43,8 @@ npx wrangler dev
 ### 上線
 
 ```sh
-npx wrangler d1 migrations apply DB --remote
-npx wrangler deploy
+npx wrangler d1 migrations apply DB --remote --config wrangler.copy.jsonc
+npx wrangler deploy --config wrangler.copy.jsonc
 ```
 
 部署完成後，Wrangler 會顯示公開的 `workers.dev` 網址。第一次使用時，若 Cloudflare 要求註冊 `workers.dev` 子網域，請依畫面提示完成。
