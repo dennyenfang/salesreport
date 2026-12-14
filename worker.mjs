@@ -363,7 +363,7 @@ export default {
       }
       if (request.method === 'GET') {
         const {results} = await env.DB.prepare(
-          'SELECT id, name, CASE WHEN price_ready THEN price END AS price, CASE WHEN price_ready THEN cost END AS cost, category, price_ready FROM products WHERE owner = ? ORDER BY name, id'
+          'SELECT id, name, CASE WHEN price_ready THEN price END AS price, CASE WHEN price_ready THEN cost END AS cost, category, price_ready, sku FROM products WHERE owner = ? ORDER BY name, id'
         ).bind(sharedCatalog).all();
         return json(results);
       }

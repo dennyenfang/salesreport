@@ -3,7 +3,12 @@ export const giftPercents = [0, 3, 5, 8, 10, 12];
 
 export function amounts(product, quantity, percent) {
   if (!product.price_ready || !Number.isSafeInteger(quantity) || quantity < 1) return null;
-  const bonus = Math.floor(quantity / 12);
+  let bonus = Math.floor(quantity / 12);
+  if (product.sku === 'A0771' || product.sku === 'A0772') {
+    bonus = 0;
+  } else if (product.sku === 'A075') {
+    bonus = quantity >= 480 ? 24 : quantity >= 240 ? 12 : quantity >= 120 ? 5 : 0;
+  }
   const total = product.price * quantity;
   const margin = total - product.cost * (quantity + bonus);
   const cents = [total, margin, margin / (1 + percent / 100)].map(value =>
@@ -90,7 +95,7 @@ export async function handleDailySales(request, db, url, catalog, json) {
       typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) {
     return json({error: '請確認日期及產品。'}, 400);
   }
-  const product = await db.prepare('SELECT name, price, cost, price_ready FROM products WHERE owner = ? AND id = ?')
+  const product = await db.prepare('SELECT name, price, cost, price_ready, sku FROM products WHERE owner = ? AND id = ?')
     .bind(catalog, productId).first();
   if (!product) return json({error: '找不到這個產品，請重新整理清單。'}, 404);
   if (!product.price_ready) return json({error: '請先補填產品進價與成本價。'}, 400);
