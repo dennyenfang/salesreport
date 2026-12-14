@@ -15,6 +15,9 @@ button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{
 <style>
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.tabs button{background:#e2f0eb;color:#16332e}.tabs [aria-pressed=true]{background:#126453;color:white}#date-picker{display:flex;gap:8px;align-items:end}#date-picker label{flex:1;margin:0}#date-picker input{min-width:0}#date-picker button{margin-bottom:1px}#deals{padding-left:18px}#deals li{margin:12px 0}#deals button{margin-left:8px}.result output{font-size:1.45rem}#add-deal{margin-top:12px}
 </style>
+<style>
+#monthly-form output{font-size:1.5rem}
+</style>
 </head>
 <body><main>
 <h1>momo 業務日報表</h1>
@@ -65,7 +68,7 @@ button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{
 <form id="monthly-form">
 <div class="grid">
 <label>前一日累積出貨<input name="total" type="text" inputmode="numeric" required></label>
-<div>出貨<output id="month-total">—</output></div>
+<div>出貨總累計<output id="month-total">—</output></div>
 <label>前一日累積合約毛利<input name="contract" type="text" inputmode="numeric" required></label>
 <div>出貨合約毛利<output id="month-contract">—</output></div>
 </div>
