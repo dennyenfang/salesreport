@@ -174,11 +174,14 @@ async function refreshMonthly() {
   const request = ++monthlyRequest;
   const data = await api(undefined, '/api/monthly?date=' + activeDate);
   if (request !== monthlyRequest) return;
-  monthlySource.textContent = (data.previous_date ? '前一日參考：' + data.previous_date : '尚無更早的成交日報') +
-    (data.overridden ? '（此填表日期已手動調整）' : '');
+  monthlySource.textContent = activeDate.endsWith('-01') ? '每月 1 日從 0 開始累計。'
+    : data.adjustment_date ? '已接續 ' + data.adjustment_date + ' 填寫的前一日累計。'
+    : data.previous_date ? '本月累計至上次成交日 ' + data.previous_date + '。'
+    : '本月尚無更早的成交日報。';
   for (const key of monthlyFields) {
     document.getElementById('month-' + key).textContent = money.format(data['month_' + key] / 100);
     if (!monthlyDirty) monthlyForm.elements[key].value = (data['previous_' + key] / 100).toFixed(2);
+    monthlyForm.elements[key].disabled = monthlySaving || activeDate.endsWith('-01');
   }
   monthlyLoaded = true;
   monthlySave.disabled = monthlySaving || !monthlyDirty;
@@ -204,7 +207,7 @@ monthlyForm.addEventListener('submit', async event => {
   } catch (error) { if (date === activeDate) monthlyStatus.textContent = error.message; }
   finally {
     monthlySaving = false;
-    for (const key of monthlyFields) monthlyForm.elements[key].disabled = false;
+    for (const key of monthlyFields) monthlyForm.elements[key].disabled = activeDate.endsWith('-01');
     monthlySave.disabled = !monthlyLoaded || !monthlyDirty;
   }
 });

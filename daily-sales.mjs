@@ -29,33 +29,42 @@ export async function handleMonthlySummary(request, db, url, json) {
   if (!validDate(date)) return json({error: '請選擇有效的填表日期。'}, 400);
   if (request.method === 'GET') {
     const summary = await db.prepare(`
-      WITH previous AS (
-        SELECT MAX(report_date) AS day FROM daily_sales WHERE report_date < ?1
+      WITH opening AS (
+        SELECT report_date, total, margin, contract
+        FROM daily_report_overrides
+        WHERE report_date > ?2 AND report_date <= ?1
+        ORDER BY report_date DESC LIMIT 1
       ),
-      previous_totals AS (
-        SELECT COALESCE(SUM(total_cents), 0) AS total,
+      period_sales AS (
+        SELECT MAX(CASE WHEN report_date < ?1 THEN report_date END) AS previous_date,
+               COALESCE(SUM(CASE WHEN report_date < ?1 THEN total_cents END), 0) AS prior_total,
+               COALESCE(SUM(CASE WHEN report_date < ?1 THEN margin_cents END), 0) AS prior_margin,
+               COALESCE(SUM(CASE WHEN report_date < ?1 THEN contract_margin_cents END), 0) AS prior_contract,
+               COALESCE(SUM(total_cents), 0) AS total,
                COALESCE(SUM(margin_cents), 0) AS margin,
                COALESCE(SUM(contract_margin_cents), 0) AS contract
-        FROM daily_sales WHERE report_date = (SELECT day FROM previous)
+        FROM daily_sales
+        WHERE report_date BETWEEN COALESCE((SELECT report_date FROM opening), ?2) AND ?1
       ),
-      monthly AS (
-        SELECT COALESCE(SUM(total_cents), 0) AS total,
-               COALESCE(SUM(margin_cents), 0) AS margin,
-               COALESCE(SUM(contract_margin_cents), 0) AS contract
-        FROM daily_sales WHERE report_date BETWEEN ?2 AND ?1
+      opening_totals AS (
+        SELECT COALESCE(total, 0) AS total, COALESCE(margin, 0) AS margin,
+               COALESCE(contract, 0) AS contract, report_date
+        FROM (SELECT 1) LEFT JOIN opening ON TRUE
       )
-      SELECT previous.day AS previous_date,
-             COALESCE(o.total, p.total) AS previous_total,
-             COALESCE(o.margin, p.margin) AS previous_margin,
-             COALESCE(o.contract, p.contract) AS previous_contract,
-             o.report_date IS NOT NULL AS overridden,
-             m.total AS month_total, m.margin AS month_margin, m.contract AS month_contract
-      FROM previous CROSS JOIN previous_totals p CROSS JOIN monthly m
-      LEFT JOIN daily_report_overrides o ON o.report_date = ?1
+      SELECT p.previous_date,
+             o.total + p.prior_total AS previous_total,
+             o.margin + p.prior_margin AS previous_margin,
+             o.contract + p.prior_contract AS previous_contract,
+             o.report_date AS adjustment_date,
+             o.total + p.total AS month_total,
+             o.margin + p.margin AS month_margin,
+             o.contract + p.contract AS month_contract
+      FROM period_sales p CROSS JOIN opening_totals o
     `).bind(date, date.slice(0, 7) + '-01').first();
     return json(summary);
   }
   if (request.method !== 'PUT') return json({error: '不支援的操作。'}, 405);
+  if (date.endsWith('-01')) return json({error: '每月 1 日的前一日金額固定為 0。'}, 400);
   if (!request.headers.get('Content-Type')?.startsWith('application/json')) {
     return json({error: '無法接受這個請求。'}, 403);
   }
