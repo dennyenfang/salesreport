@@ -44,7 +44,7 @@ button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{
 <button type="button" id="add-deal" disabled>加入成交列表</button>
 </section>
 <section aria-labelledby="deals-heading">
-<h2 id="deals-heading">成交列表</h2>
+<h2 id="deals-heading">今日成交列表</h2>
 <p id="selected-date"></p>
 <div class="result grid">
 <div>出貨總額<output id="day-total">0</output></div>
