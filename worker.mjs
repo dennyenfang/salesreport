@@ -10,6 +10,9 @@ const html = `<!doctype html>
 *{box-sizing:border-box}body{margin:0;background:#edf3f1;color:#16332e;font:16px system-ui,sans-serif}main{width:min(100% - 32px,520px);margin:40px auto}h1{font-size:2rem;margin:0 0 20px}section,details{border:1px solid #d3e2dd;background:#fff;border-radius:18px;padding:20px;margin:0 0 16px}label{display:block;font-weight:650;margin-bottom:14px}input,select,button{font:inherit;min-height:46px;border-radius:9px}input,select{width:100%;margin-top:6px;border:1px solid #97aca6;padding:9px;color:#16332e;background:#fff}select{appearance:none;padding-right:30px;background:linear-gradient(45deg,transparent 50%,#315851 50%) right 17px center/6px 6px no-repeat,linear-gradient(135deg,#315851 50%,transparent 50%) right 11px center/6px 6px no-repeat}button{border:0;color:white;background:#126453;padding:8px 16px;cursor:pointer}button:disabled{opacity:.55;cursor:wait}summary{font-weight:750;cursor:pointer}form{margin-top:16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.result{background:#123e36;color:#fff;border-radius:12px;padding:16px}output{display:block;font-size:2rem;font-weight:750;overflow-wrap:anywhere}small{font-size:.875rem}#status{margin-bottom:0}#status:empty{display:none}
 </style>
 <style>
+button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{overflow-x:auto;margin-top:12px}table{width:100%;border-collapse:collapse;font-size:.9375rem}th,td{padding:8px;border-bottom:1px solid #d3e2dd;text-align:right;white-space:nowrap}th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}td button{background:transparent;color:#126453;padding:0;text-align:left}tr[aria-selected=true]{background:#e2f0eb}#delete-deal{margin-top:10px}
+</style>
+<style>
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.tabs button{background:#e2f0eb;color:#16332e}.tabs [aria-pressed=true]{background:#126453;color:white}#date-picker{display:flex;gap:8px;align-items:end}#date-picker label{flex:1;margin:0}#date-picker input{min-width:0}#date-picker button{margin-bottom:1px}#deals{padding-left:18px}#deals li{margin:12px 0}#deals button{margin-left:8px}.result output{font-size:1.45rem}#add-deal{margin-top:12px}
 </style>
 </head>
@@ -47,19 +50,26 @@ const html = `<!doctype html>
 <div>今日出貨總額<output id="day-total">0</output></div>
 <div>今日合約毛利總額<output id="day-contract">0</output></div>
 </div>
-<ul id="deals"></ul>
+<div class="table-scroll" tabindex="0" aria-label="成交明細表格">
+<table aria-labelledby="deals-heading">
+<thead><tr><th scope="col">品編</th><th scope="col">產品名稱</th><th scope="col">數量</th><th scope="col">進價</th><th scope="col">總價</th><th scope="col">毛利</th><th scope="col">合約毛利</th></tr></thead>
+<tbody id="deals"></tbody>
+</table>
+</div>
+<p id="deals-empty" hidden>這一天尚無成交紀錄。</p>
+<button type="button" id="delete-deal" hidden>刪除選取的成交</button>
 </section>
 <section aria-labelledby="monthly-heading">
 <h2 id="monthly-heading">月業績統計</h2>
 <p id="monthly-source"></p>
 <form id="monthly-form">
 <div class="grid">
-<label>前一日出貨金額<input name="total" type="number" inputmode="numeric" min="0" step="1" required></label>
+<label>前一日出貨金額<input name="total" type="text" inputmode="numeric" required></label>
 <div>出貨金額<output id="month-total">—</output></div>
-<label>前一日合約毛利<input name="contract" type="number" inputmode="numeric" step="1" required></label>
+<label>前一日合約毛利<input name="contract" type="text" inputmode="numeric" required></label>
 <div>出貨合約毛利<output id="month-contract">—</output></div>
 </div>
-<button disabled>儲存前一日金額</button>
+<button disabled>儲存</button>
 <p id="monthly-status" role="status"></p>
 </form>
 </section>
@@ -100,6 +110,8 @@ const monthlySave = monthlyForm.querySelector('button');
 const monthlyFields = ['total', 'contract'];
 const categoryTabs = document.querySelector('#categories');
 const dealsList = document.querySelector('#deals');
+const dealsEmpty = document.querySelector('#deals-empty');
+const deleteDeal = document.querySelector('#delete-deal');
 const categories = ${JSON.stringify(categories)};
 const amounts = ${amounts.toString()};
 const money = new Intl.NumberFormat('zh-TW', {maximumFractionDigits: 0});
@@ -115,6 +127,7 @@ let monthlyDirty = false;
 let monthlySaving = false;
 let monthlyLoaded = false;
 let monthlyOpening;
+let selectedDeal;
 reportDate.value = activeDate;
 
 function calculate() {
@@ -179,41 +192,63 @@ async function refreshMonthly() {
     : '本月尚無更早的成交日報。';
   for (const key of monthlyFields) {
     document.getElementById('month-' + key).textContent = money.format(data['month_' + key] / 100);
-    if (!monthlyDirty) monthlyForm.elements[key].value = roundMoney(data['previous_' + key] / 100);
+    if (!monthlyDirty) monthlyForm.elements[key].value = money.format(data['previous_' + key] / 100);
     monthlyForm.elements[key].disabled = monthlySaving || activeDate.endsWith('-01');
   }
   if (!monthlyDirty) monthlyOpening = data;
   monthlyLoaded = true;
-  monthlySave.disabled = monthlySaving || !monthlyDirty;
+  monthlySave.disabled = monthlySaving;
 }
 monthlyForm.addEventListener('input', () => {
   monthlyDirty = true;
   monthlySave.disabled = !monthlyLoaded || monthlySaving;
 });
+function parseMoney(input) {
+  const value = input.value.trim();
+  if (!/^-?(?:\\d+|\\d{1,3}(?:,\\d{3})+)$/.test(value)) return NaN;
+  return Number(value.replaceAll(',', ''));
+}
+for (const key of monthlyFields) {
+  const input = monthlyForm.elements[key];
+  input.addEventListener('blur', () => {
+    const value = parseMoney(input);
+    if (Number.isSafeInteger(value)) input.value = money.format(value);
+  });
+}
 monthlyForm.addEventListener('submit', async event => {
   event.preventDefault();
   const date = activeDate;
+  if (!monthlyLoaded || monthlySaving) return;
   const payload = {margin: monthlyOpening.previous_margin};
   for (const key of monthlyFields) {
-    const entered = monthlyForm.elements[key].valueAsNumber;
+    const entered = parseMoney(monthlyForm.elements[key]);
+    if (!Number.isSafeInteger(entered * 100) || (key === 'total' && entered < 0)) {
+      monthlyStatus.textContent = '請輸入有效的整數金額。';
+      monthlyForm.elements[key].focus();
+      return;
+    }
     const original = monthlyOpening['previous_' + key];
     payload[key] = entered === roundMoney(original / 100) ? original : entered * 100;
   }
   monthlySaving = true;
   monthlySave.disabled = true;
+  monthlySave.setAttribute('aria-busy', 'true');
   for (const key of monthlyFields) monthlyForm.elements[key].disabled = true;
   try {
-    await api({method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)}, '/api/monthly?date=' + date);
+    if (!date.endsWith('-01')) {
+      await api({method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)}, '/api/monthly?date=' + date);
+    }
     if (date === activeDate) {
       monthlyDirty = false;
-      monthlyStatus.textContent = '前一日金額已儲存。';
       await refreshMonthly();
+      monthlyStatus.textContent = '已更新。';
     }
   } catch (error) { if (date === activeDate) monthlyStatus.textContent = error.message; }
   finally {
     monthlySaving = false;
+    monthlySave.removeAttribute('aria-busy');
     for (const key of monthlyFields) monthlyForm.elements[key].disabled = activeDate.endsWith('-01');
-    monthlySave.disabled = !monthlyLoaded || !monthlyDirty;
+    monthlySave.disabled = !monthlyLoaded;
   }
 });
 async function refreshDeals() {
@@ -227,28 +262,40 @@ async function refreshDeals() {
     document.getElementById(id).textContent = money.format(deals.reduce((sum, deal) => sum + deal[key], 0) / 100);
   }
   dealsList.replaceChildren();
-  if (!deals.length) {
-    const empty = document.createElement('li');
-    empty.textContent = '這一天尚無成交紀錄。';
-    dealsList.append(empty);
-  }
+  dealsEmpty.hidden = deals.length > 0;
+  selectedDeal = undefined;
+  deleteDeal.hidden = true;
   for (const deal of deals) {
-    const item = document.createElement('li');
-    item.textContent = deal.product_name + ' × ' + deal.quantity + '（送 ' + deal.bonus_quantity + '，贈品 ' + deal.gift_percent + '%）｜總價 ' + money.format(deal.total_cents / 100) + '｜毛利 ' + money.format(deal.margin_cents / 100) + '｜合約毛利 ' + money.format(deal.contract_margin_cents / 100);
-    const remove = document.createElement('button');
-    remove.textContent = '刪除';
-    remove.addEventListener('click', async () => {
-      if (!confirm('確定刪除這筆成交？')) return;
-      remove.disabled = true;
-      try {
-        await api({method:'DELETE'}, '/api/sales?id=' + deal.id);
-        await refreshDeals();
-      } catch (error) { status.textContent = error.message; remove.disabled = false; }
+    const row = document.createElement('tr');
+    const name = document.createElement('button');
+    name.textContent = deal.product_name;
+    name.setAttribute('aria-pressed', 'false');
+    name.addEventListener('click', () => {
+      dealsList.querySelector('[aria-selected=true] button')?.setAttribute('aria-pressed', 'false');
+      dealsList.querySelector('[aria-selected=true]')?.removeAttribute('aria-selected');
+      row.setAttribute('aria-selected', 'true');
+      name.setAttribute('aria-pressed', 'true');
+      selectedDeal = deal;
+      deleteDeal.hidden = false;
     });
-    item.append(remove);
-    dealsList.append(item);
+    for (const value of [deal.sku || '—', name, money.format(deal.quantity), money.format(deal.price),
+      money.format(deal.total_cents / 100), money.format(deal.margin_cents / 100), money.format(deal.contract_margin_cents / 100)]) {
+      const cell = document.createElement('td');
+      cell.append(value);
+      row.append(cell);
+    }
+    dealsList.append(row);
   }
 }
+deleteDeal.addEventListener('click', async () => {
+  if (!selectedDeal || !confirm('確定刪除「' + selectedDeal.product_name + '」這筆成交？')) return;
+  deleteDeal.disabled = true;
+  try {
+    await api({method:'DELETE'}, '/api/sales?id=' + selectedDeal.id);
+    await refreshDeals();
+  } catch (error) { status.textContent = error.message; }
+  finally { deleteDeal.disabled = false; }
+});
 reportDate.addEventListener('input', calculate);
 datePicker.addEventListener('submit', async event => {
   event.preventDefault();
@@ -263,6 +310,8 @@ datePicker.addEventListener('submit', async event => {
   activeDate = reportDate.value;
   document.querySelector('#selected-date').textContent = activeDate;
   dealsList.replaceChildren();
+  dealsEmpty.hidden = deleteDeal.hidden = true;
+  selectedDeal = undefined;
   for (const id of ['day-total','day-contract']) document.getElementById(id).textContent = '—';
   calculate();
   try { await refreshDeals(); } catch (error) { status.textContent = error.message; }

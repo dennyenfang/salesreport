@@ -84,8 +84,11 @@ export async function handleDailySales(request, db, url, catalog, json) {
     const date = url.searchParams.get('date');
     if (!validDate(date)) return json({error: '請選擇有效的填表日期。'}, 400);
     const {results} = await db.prepare(
-      'SELECT * FROM daily_sales WHERE report_date = ? ORDER BY rowid'
-    ).bind(date).all();
+      `SELECT s.*, COALESCE(s.product_sku, p.sku, '') AS sku,
+              COALESCE(s.unit_price, s.total_cents / 100.0 / s.quantity) AS price
+       FROM daily_sales s LEFT JOIN products p ON p.owner = ? AND p.name = s.product_name
+       WHERE s.report_date = ? ORDER BY s.rowid`
+    ).bind(catalog, date).all();
     return json(results);
   }
   if (request.method === 'DELETE') {
@@ -111,7 +114,10 @@ export async function handleDailySales(request, db, url, catalog, json) {
   const result = giftPercents.includes(percent) ? amounts(product, quantity, percent) : null;
   if (!result) return json({error: '數量或贈品比例無效。'}, 400);
   await db.prepare(
-    'INSERT INTO daily_sales VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING'
-  ).bind(id, date, product.name, quantity, result.bonus, percent, result.total, result.margin, result.contract).run();
+    `INSERT INTO daily_sales (id, report_date, product_name, quantity, bonus_quantity, gift_percent,
+       total_cents, margin_cents, contract_margin_cents, product_sku, unit_price)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`
+  ).bind(id, date, product.name, quantity, result.bonus, percent, result.total, result.margin, result.contract,
+    product.sku ?? '', product.price).run();
   return json({id});
 }
