@@ -4,7 +4,7 @@ export const giftPercents = [0, 3, 5, 8, 10, 12];
 export function amounts(product, quantity, percent) {
   if (!product.price_ready || !Number.isSafeInteger(quantity) || quantity < 1) return null;
   let bonus = Math.floor(quantity / 12);
-  if (product.sku === 'A0771' || product.sku === 'A0772') {
+  if (product.sku === 'A0393' || product.sku === 'A0771' || product.sku === 'A0772') {
     bonus = 0;
   } else if (product.sku === 'A075') {
     bonus = quantity >= 480 ? 24 : quantity >= 240 ? 12 : quantity >= 120 ? 5 : 0;

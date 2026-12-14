@@ -44,9 +44,8 @@ const html = `<!doctype html>
 <h2 id="deals-heading">今日成交列表</h2>
 <p id="selected-date"></p>
 <div class="result grid">
-<div>今日出貨總額<output id="day-total">0.00</output></div>
-<div>今日毛利總額<output id="day-margin">0.00</output></div>
-<div>今日合約毛利總額<output id="day-contract">0.00</output></div>
+<div>今日出貨總額<output id="day-total">0</output></div>
+<div>今日合約毛利總額<output id="day-contract">0</output></div>
 </div>
 <ul id="deals"></ul>
 </section>
@@ -55,11 +54,9 @@ const html = `<!doctype html>
 <p id="monthly-source"></p>
 <form id="monthly-form">
 <div class="grid">
-<label>前一日出貨金額<input name="total" type="number" inputmode="decimal" min="0" step="0.01" required></label>
+<label>前一日出貨金額<input name="total" type="number" inputmode="numeric" min="0" step="1" required></label>
 <div>出貨金額<output id="month-total">—</output></div>
-<label>前一日毛利<input name="margin" type="number" inputmode="decimal" step="0.01" required></label>
-<div>出貨毛利<output id="month-margin">—</output></div>
-<label>前一日合約毛利<input name="contract" type="number" inputmode="decimal" step="0.01" required></label>
+<label>前一日合約毛利<input name="contract" type="number" inputmode="numeric" step="1" required></label>
 <div>出貨合約毛利<output id="month-contract">—</output></div>
 </div>
 <button disabled>儲存前一日金額</button>
@@ -72,8 +69,8 @@ const html = `<!doctype html>
 <label>產品名稱<input name="name" maxlength="100" required></label>
 <label>產品類別<select name="category">${categories.map(name => '<option>' + name + '</option>').join('')}</select></label>
 <div class="grid">
-<label>進價<input name="price" type="number" inputmode="decimal" step="any" min="0" required></label>
-<label>成本價<input name="cost" type="number" inputmode="decimal" step="any" min="0" required></label>
+<label>進價<input name="price" type="number" inputmode="numeric" step="1" min="0" required></label>
+<label>成本價<input name="cost" type="number" inputmode="numeric" step="1" min="0" required></label>
 </div>
 <button type="submit">儲存產品</button>
 <button type="button" id="delete-product" hidden>刪除產品</button>
@@ -100,12 +97,13 @@ const monthlyForm = document.querySelector('#monthly-form');
 const monthlySource = document.querySelector('#monthly-source');
 const monthlyStatus = document.querySelector('#monthly-status');
 const monthlySave = monthlyForm.querySelector('button');
-const monthlyFields = ['total', 'margin', 'contract'];
+const monthlyFields = ['total', 'contract'];
 const categoryTabs = document.querySelector('#categories');
 const dealsList = document.querySelector('#deals');
 const categories = ${JSON.stringify(categories)};
 const amounts = ${amounts.toString()};
-const money = new Intl.NumberFormat('zh-TW', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const money = new Intl.NumberFormat('zh-TW', {maximumFractionDigits: 0});
+const roundMoney = value => Math.sign(value) * Math.round(Math.abs(value));
 let products = [];
 let category = categories[0];
 let activeDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Taipei', year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
@@ -116,6 +114,7 @@ let monthlyRequest = 0;
 let monthlyDirty = false;
 let monthlySaving = false;
 let monthlyLoaded = false;
+let monthlyOpening;
 reportDate.value = activeDate;
 
 function calculate() {
@@ -130,8 +129,8 @@ function calculate() {
 }
 function fillEditor() {
   const row = products.find(row => String(row.id) === edit.value);
-  for (const key of ['name', 'price', 'cost']) editor.elements[key].value = row?.[key] ?? '';
-  if (row && !row.price_ready) editor.elements.price.value = editor.elements.cost.value = '';
+  editor.elements.name.value = row?.name ?? '';
+  for (const key of ['price', 'cost']) editor.elements[key].value = row?.price_ready ? roundMoney(row[key]) : '';
   editor.elements.category.value = row?.category ?? category;
   deleteProduct.hidden = !row;
 }
@@ -180,9 +179,10 @@ async function refreshMonthly() {
     : '本月尚無更早的成交日報。';
   for (const key of monthlyFields) {
     document.getElementById('month-' + key).textContent = money.format(data['month_' + key] / 100);
-    if (!monthlyDirty) monthlyForm.elements[key].value = (data['previous_' + key] / 100).toFixed(2);
+    if (!monthlyDirty) monthlyForm.elements[key].value = roundMoney(data['previous_' + key] / 100);
     monthlyForm.elements[key].disabled = monthlySaving || activeDate.endsWith('-01');
   }
+  if (!monthlyDirty) monthlyOpening = data;
   monthlyLoaded = true;
   monthlySave.disabled = monthlySaving || !monthlyDirty;
 }
@@ -193,7 +193,12 @@ monthlyForm.addEventListener('input', () => {
 monthlyForm.addEventListener('submit', async event => {
   event.preventDefault();
   const date = activeDate;
-  const payload = Object.fromEntries(monthlyFields.map(key => [key, Math.round(monthlyForm.elements[key].valueAsNumber * 100)]));
+  const payload = {margin: monthlyOpening.previous_margin};
+  for (const key of monthlyFields) {
+    const entered = monthlyForm.elements[key].valueAsNumber;
+    const original = monthlyOpening['previous_' + key];
+    payload[key] = entered === roundMoney(original / 100) ? original : entered * 100;
+  }
   monthlySaving = true;
   monthlySave.disabled = true;
   for (const key of monthlyFields) monthlyForm.elements[key].disabled = true;
@@ -218,7 +223,7 @@ async function refreshDeals() {
   const deals = await api(undefined, '/api/sales?date=' + date);
   if (request !== reportRequest) return;
   document.querySelector('#selected-date').textContent = date;
-  for (const [id, key] of [['day-total','total_cents'],['day-margin','margin_cents'],['day-contract','contract_margin_cents']]) {
+  for (const [id, key] of [['day-total','total_cents'],['day-contract','contract_margin_cents']]) {
     document.getElementById(id).textContent = money.format(deals.reduce((sum, deal) => sum + deal[key], 0) / 100);
   }
   dealsList.replaceChildren();
@@ -258,7 +263,7 @@ datePicker.addEventListener('submit', async event => {
   activeDate = reportDate.value;
   document.querySelector('#selected-date').textContent = activeDate;
   dealsList.replaceChildren();
-  for (const id of ['day-total','day-margin','day-contract']) document.getElementById(id).textContent = '—';
+  for (const id of ['day-total','day-contract']) document.getElementById(id).textContent = '—';
   calculate();
   try { await refreshDeals(); } catch (error) { status.textContent = error.message; }
 });
@@ -305,7 +310,11 @@ editor.addEventListener('submit', async event => {
   status.textContent = '儲存中…';
   try {
     const data = Object.fromEntries(new FormData(editor));
-    for (const key of ['price', 'cost']) data[key] = Number(data[key]);
+    const existing = products.find(row => String(row.id) === edit.value);
+    for (const key of ['price', 'cost']) {
+      const entered = Number(data[key]);
+      data[key] = existing?.price_ready && entered === roundMoney(existing[key]) ? existing[key] : entered;
+    }
     if (edit.value) data.id = Number(edit.value);
     const saved = await api({
       method: 'POST',
