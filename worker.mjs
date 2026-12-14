@@ -1,4 +1,4 @@
-import {amounts, categories, handleDailySales, handleMonthlySummary} from './daily-sales.mjs';
+import {amounts, categories, currentReportDate, handleDailySales, handleMonthlySummary} from './daily-sales.mjs';
 
 const html = `<!doctype html>
 <html lang="zh-Hant">
@@ -114,11 +114,13 @@ const dealsEmpty = document.querySelector('#deals-empty');
 const deleteDeal = document.querySelector('#delete-deal');
 const categories = ${JSON.stringify(categories)};
 const amounts = ${amounts.toString()};
+const currentReportDate = ${currentReportDate.toString()};
 const money = new Intl.NumberFormat('zh-TW', {maximumFractionDigits: 0});
 const roundMoney = value => Math.sign(value) * Math.round(Math.abs(value));
 let products = [];
 let category = categories[0];
-let activeDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Taipei', year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
+let currentDate = currentReportDate();
+let activeDate = currentDate;
 let saving = false;
 let pendingDeal;
 let reportRequest = 0;
@@ -297,8 +299,7 @@ deleteDeal.addEventListener('click', async () => {
   finally { deleteDeal.disabled = false; }
 });
 reportDate.addEventListener('input', calculate);
-datePicker.addEventListener('submit', async event => {
-  event.preventDefault();
+async function applyReportDate() {
   if (activeDate !== reportDate.value) {
     monthlyRequest++;
     monthlyLoaded = monthlyDirty = false;
@@ -315,6 +316,24 @@ datePicker.addEventListener('submit', async event => {
   for (const id of ['day-total','day-contract']) document.getElementById(id).textContent = '—';
   calculate();
   try { await refreshDeals(); } catch (error) { status.textContent = error.message; }
+}
+datePicker.addEventListener('submit', event => {
+  event.preventDefault();
+  void applyReportDate();
+});
+function followCurrentDate() {
+  const nextDate = currentReportDate();
+  if (nextDate === currentDate || monthlySaving || saving) return;
+  const followsCurrent = activeDate === currentDate && reportDate.value === currentDate;
+  currentDate = nextDate;
+  if (followsCurrent) {
+    reportDate.value = nextDate;
+    void applyReportDate();
+  }
+}
+setInterval(followCurrentDate, 1000);
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) followCurrentDate();
 });
 addDeal.addEventListener('click', async () => {
   if (addDeal.disabled) return;

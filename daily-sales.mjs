@@ -1,6 +1,18 @@
 export const categories = ['維他命', '水果軟糖', '保健品', '潤喉糖', '其他類', '贈品'];
 export const giftPercents = [0, 3, 5, 8, 10, 12];
 
+export function currentReportDate(now = new Date()) {
+  const formatter = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  });
+  const [date, time] = formatter.format(now).split(' ');
+  if (date.endsWith('-01') && time === '00:00') {
+    return formatter.format(new Date(now.getTime() - 60000)).split(' ')[0];
+  }
+  return date;
+}
+
 export function amounts(product, quantity, percent) {
   if (!product.price_ready || !Number.isSafeInteger(quantity) || quantity < 1) return null;
   let bonus = Math.floor(quantity / 12);
