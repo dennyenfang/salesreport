@@ -69,7 +69,7 @@ button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{
 <div class="grid">
 <label>前一日累積出貨<input name="total" type="text" inputmode="numeric" required></label>
 <div>出貨總累計<output id="month-total">—</output></div>
-<label>前一日累積合約毛利<input name="contract" type="text" inputmode="numeric" required></label>
+<label>前日累積合約毛利<input name="contract" type="text" inputmode="numeric" required></label>
 <div>出貨合約毛利<output id="month-contract">—</output></div>
 </div>
 <button disabled>儲存</button>
