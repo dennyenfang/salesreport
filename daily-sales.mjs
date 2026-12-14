@@ -19,6 +19,52 @@ function validDate(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+export async function handleMonthlySummary(request, db, url, json) {
+  const date = url.searchParams.get('date');
+  if (!validDate(date)) return json({error: '請選擇有效的填表日期。'}, 400);
+  if (request.method === 'GET') {
+    const summary = await db.prepare(`
+      WITH previous AS (
+        SELECT MAX(report_date) AS day FROM daily_sales WHERE report_date < ?1
+      ),
+      previous_totals AS (
+        SELECT COALESCE(SUM(total_cents), 0) AS total,
+               COALESCE(SUM(margin_cents), 0) AS margin,
+               COALESCE(SUM(contract_margin_cents), 0) AS contract
+        FROM daily_sales WHERE report_date = (SELECT day FROM previous)
+      ),
+      monthly AS (
+        SELECT COALESCE(SUM(total_cents), 0) AS total,
+               COALESCE(SUM(margin_cents), 0) AS margin,
+               COALESCE(SUM(contract_margin_cents), 0) AS contract
+        FROM daily_sales WHERE report_date BETWEEN ?2 AND ?1
+      )
+      SELECT previous.day AS previous_date,
+             COALESCE(o.total, p.total) AS previous_total,
+             COALESCE(o.margin, p.margin) AS previous_margin,
+             COALESCE(o.contract, p.contract) AS previous_contract,
+             o.report_date IS NOT NULL AS overridden,
+             m.total AS month_total, m.margin AS month_margin, m.contract AS month_contract
+      FROM previous CROSS JOIN previous_totals p CROSS JOIN monthly m
+      LEFT JOIN daily_report_overrides o ON o.report_date = ?1
+    `).bind(date, date.slice(0, 7) + '-01').first();
+    return json(summary);
+  }
+  if (request.method !== 'PUT') return json({error: '不支援的操作。'}, 405);
+  if (!request.headers.get('Content-Type')?.startsWith('application/json')) {
+    return json({error: '無法接受這個請求。'}, 403);
+  }
+  const {total, margin, contract} = await request.json().catch(() => null) ?? {};
+  if (![total, margin, contract].every(Number.isSafeInteger) || total < 0) {
+    return json({error: '請輸入有效金額，出貨金額須為非負數。'}, 400);
+  }
+  await db.prepare(`
+    INSERT INTO daily_report_overrides (report_date, total, margin, contract) VALUES (?, ?, ?, ?)
+    ON CONFLICT(report_date) DO UPDATE SET total = excluded.total, margin = excluded.margin, contract = excluded.contract
+  `).bind(date, total, margin, contract).run();
+  return json({date});
+}
+
 export async function handleDailySales(request, db, url, catalog, json) {
   if (request.method === 'GET') {
     const date = url.searchParams.get('date');

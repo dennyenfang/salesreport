@@ -1,4 +1,4 @@
-import {amounts, categories, handleDailySales} from './daily-sales.mjs';
+import {amounts, categories, handleDailySales, handleMonthlySummary} from './daily-sales.mjs';
 
 const html = `<!doctype html>
 <html lang="zh-Hant">
@@ -50,6 +50,22 @@ const html = `<!doctype html>
 </div>
 <ul id="deals"></ul>
 </section>
+<section aria-labelledby="monthly-heading">
+<h2 id="monthly-heading">月業績統計</h2>
+<p id="monthly-source"></p>
+<form id="monthly-form">
+<div class="grid">
+<label>前一日出貨金額<input name="total" type="number" inputmode="decimal" min="0" step="0.01" required></label>
+<div>出貨金額<output id="month-total">—</output></div>
+<label>前一日毛利<input name="margin" type="number" inputmode="decimal" step="0.01" required></label>
+<div>出貨毛利<output id="month-margin">—</output></div>
+<label>前一日合約毛利<input name="contract" type="number" inputmode="decimal" step="0.01" required></label>
+<div>出貨合約毛利<output id="month-contract">—</output></div>
+</div>
+<button disabled>儲存前一日金額</button>
+<p id="monthly-status" role="status"></p>
+</form>
+</section>
 <details id="products"><summary>我的產品</summary>
 <form id="editor">
 <label>要編輯的產品<select id="edit"><option value="">新增產品</option></select></label>
@@ -80,6 +96,11 @@ const bonus = document.querySelector('#bonus');
 const addDeal = document.querySelector('#add-deal');
 const reportDate = document.querySelector('#report-date');
 const datePicker = document.querySelector('#date-picker');
+const monthlyForm = document.querySelector('#monthly-form');
+const monthlySource = document.querySelector('#monthly-source');
+const monthlyStatus = document.querySelector('#monthly-status');
+const monthlySave = monthlyForm.querySelector('button');
+const monthlyFields = ['total', 'margin', 'contract'];
 const categoryTabs = document.querySelector('#categories');
 const dealsList = document.querySelector('#deals');
 const categories = ${JSON.stringify(categories)};
@@ -91,6 +112,10 @@ let activeDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Taipei', year:
 let saving = false;
 let pendingDeal;
 let reportRequest = 0;
+let monthlyRequest = 0;
+let monthlyDirty = false;
+let monthlySaving = false;
+let monthlyLoaded = false;
 reportDate.value = activeDate;
 
 function calculate() {
@@ -145,7 +170,46 @@ for (const name of categories) {
   tab.addEventListener('click', () => { status.textContent = ''; selectCategory(name); });
   categoryTabs.append(tab);
 }
+async function refreshMonthly() {
+  const request = ++monthlyRequest;
+  const data = await api(undefined, '/api/monthly?date=' + activeDate);
+  if (request !== monthlyRequest) return;
+  monthlySource.textContent = (data.previous_date ? '前一日參考：' + data.previous_date : '尚無更早的成交日報') +
+    (data.overridden ? '（此填表日期已手動調整）' : '');
+  for (const key of monthlyFields) {
+    document.getElementById('month-' + key).textContent = money.format(data['month_' + key] / 100);
+    if (!monthlyDirty) monthlyForm.elements[key].value = (data['previous_' + key] / 100).toFixed(2);
+  }
+  monthlyLoaded = true;
+  monthlySave.disabled = monthlySaving || !monthlyDirty;
+}
+monthlyForm.addEventListener('input', () => {
+  monthlyDirty = true;
+  monthlySave.disabled = !monthlyLoaded || monthlySaving;
+});
+monthlyForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const date = activeDate;
+  const payload = Object.fromEntries(monthlyFields.map(key => [key, Math.round(monthlyForm.elements[key].valueAsNumber * 100)]));
+  monthlySaving = true;
+  monthlySave.disabled = true;
+  for (const key of monthlyFields) monthlyForm.elements[key].disabled = true;
+  try {
+    await api({method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)}, '/api/monthly?date=' + date);
+    if (date === activeDate) {
+      monthlyDirty = false;
+      monthlyStatus.textContent = '前一日金額已儲存。';
+      await refreshMonthly();
+    }
+  } catch (error) { if (date === activeDate) monthlyStatus.textContent = error.message; }
+  finally {
+    monthlySaving = false;
+    for (const key of monthlyFields) monthlyForm.elements[key].disabled = false;
+    monthlySave.disabled = !monthlyLoaded || !monthlyDirty;
+  }
+});
 async function refreshDeals() {
+  refreshMonthly().catch(error => { monthlyStatus.textContent = error.message; });
   const date = activeDate;
   const request = ++reportRequest;
   const deals = await api(undefined, '/api/sales?date=' + date);
@@ -180,6 +244,14 @@ async function refreshDeals() {
 reportDate.addEventListener('input', calculate);
 datePicker.addEventListener('submit', async event => {
   event.preventDefault();
+  if (activeDate !== reportDate.value) {
+    monthlyRequest++;
+    monthlyLoaded = monthlyDirty = false;
+    monthlyForm.reset();
+    monthlySave.disabled = true;
+    monthlySource.textContent = monthlyStatus.textContent = '';
+    for (const key of monthlyFields) document.getElementById('month-' + key).textContent = '—';
+  }
   activeDate = reportDate.value;
   document.querySelector('#selected-date').textContent = activeDate;
   dealsList.replaceChildren();
@@ -272,7 +344,7 @@ export default {
       return new Response(html, {headers});
     }
     const productPath = url.pathname.match(/^\/api\/products\/(\d+)$/);
-    if (url.pathname !== '/api/products' && url.pathname !== '/api/sales' && !productPath) {
+    if (url.pathname !== '/api/products' && url.pathname !== '/api/sales' && url.pathname !== '/api/monthly' && !productPath) {
       return json({error: '找不到頁面。'}, 404);
     }
     if (request.headers.get('Sec-Fetch-Site') === 'cross-site') {
@@ -280,6 +352,7 @@ export default {
     }
     try {
       if (url.pathname === '/api/sales') return await handleDailySales(request, env.DB, url, sharedCatalog, json);
+      if (url.pathname === '/api/monthly') return await handleMonthlySummary(request, env.DB, url, json);
       if (productPath) {
         if (request.method !== 'DELETE') return json({error: '不支援的操作。'}, 405);
         const id = Number(productPath[1]);
