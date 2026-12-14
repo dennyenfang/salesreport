@@ -44,11 +44,11 @@ button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{
 <button type="button" id="add-deal" disabled>加入成交列表</button>
 </section>
 <section aria-labelledby="deals-heading">
-<h2 id="deals-heading">今日成交列表</h2>
+<h2 id="deals-heading">成交列表</h2>
 <p id="selected-date"></p>
 <div class="result grid">
-<div>今日出貨總額<output id="day-total">0</output></div>
-<div>今日合約毛利總額<output id="day-contract">0</output></div>
+<div>出貨總額<output id="day-total">0</output></div>
+<div>合約毛利總額<output id="day-contract">0</output></div>
 </div>
 <div class="table-scroll" tabindex="0" aria-label="成交明細表格">
 <table aria-labelledby="deals-heading">
@@ -64,9 +64,9 @@ button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{
 <p id="monthly-source"></p>
 <form id="monthly-form">
 <div class="grid">
-<label>前一日累積出貨金額<input name="total" type="text" inputmode="numeric" required></label>
-<div>出貨金額<output id="month-total">—</output></div>
-<label>前一日累積合約毛利金額<input name="contract" type="text" inputmode="numeric" required></label>
+<label>前一日累積出貨<input name="total" type="text" inputmode="numeric" required></label>
+<div>出貨<output id="month-total">—</output></div>
+<label>前一日累積合約毛利<input name="contract" type="text" inputmode="numeric" required></label>
 <div>出貨合約毛利<output id="month-contract">—</output></div>
 </div>
 <button disabled>儲存</button>
