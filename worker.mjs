@@ -120,7 +120,7 @@ async function api(options, path = '/api/products') {
 function renderProducts(selected = product.value) {
   for (const [select, label] of [[product, '選擇產品'], [edit, '新增產品']]) {
     const previous = select === product ? selected : select.value;
-    const visible = products.filter(row => row.category === category);
+    const visible = select === product ? products.filter(row => row.category === category) : products;
     select.replaceChildren(new Option(label, ''), ...visible.map(row => new Option(row.name, row.id)));
     select.value = visible.some(row => String(row.id) === String(previous)) ? previous : '';
   }
@@ -135,7 +135,7 @@ function selectCategory(name) {
   category = name;
   for (const tab of categoryTabs.children) tab.setAttribute('aria-pressed', String(tab.textContent === name));
   renderProducts();
-  fillEditor();
+  if (!edit.value) editor.elements.category.value = category;
 }
 for (const name of categories) {
   const tab = document.createElement('button');
