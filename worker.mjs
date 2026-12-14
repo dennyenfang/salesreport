@@ -1,16 +1,25 @@
+import {amounts, categories, handleDailySales} from './daily-sales.mjs';
+
 const html = `<!doctype html>
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>momo 毛利計算器</title>
+<title>momo 業務日報表</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#edf3f1;color:#16332e;font:16px system-ui,sans-serif}main{width:min(100% - 32px,520px);margin:40px auto}h1{font-size:2rem;margin:0 0 20px}section,details{border:1px solid #d3e2dd;background:#fff;border-radius:18px;padding:20px;margin:0 0 16px}label{display:block;font-weight:650;margin-bottom:14px}input,select,button{font:inherit;min-height:46px;border-radius:9px}input,select{width:100%;margin-top:6px;border:1px solid #97aca6;padding:9px;color:#16332e;background:#fff}select{appearance:none;padding-right:30px;background:linear-gradient(45deg,transparent 50%,#315851 50%) right 17px center/6px 6px no-repeat,linear-gradient(135deg,#315851 50%,transparent 50%) right 11px center/6px 6px no-repeat}button{border:0;color:white;background:#126453;padding:8px 16px;cursor:pointer}button:disabled{opacity:.55;cursor:wait}summary{font-weight:750;cursor:pointer}form{margin-top:16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.result{background:#123e36;color:#fff;border-radius:12px;padding:16px}output{display:block;font-size:2rem;font-weight:750;overflow-wrap:anywhere}small{font-size:.875rem}#status{margin-bottom:0}#status:empty{display:none}
 </style>
+<style>
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}.tabs button{background:#e2f0eb;color:#16332e}.tabs [aria-pressed=true]{background:#126453;color:white}#date-picker{display:flex;gap:8px;align-items:end}#date-picker label{flex:1;margin:0}#date-picker input{min-width:0}#date-picker button{margin-bottom:1px}#deals{padding-left:18px}#deals li{margin:12px 0}#deals button{margin-left:8px}.result output{font-size:1.45rem}#add-deal{margin-top:12px}
+</style>
 </head>
 <body><main>
-<h1>momo 毛利計算器</h1>
+<h1>momo 業務日報表</h1>
+<section aria-label="填表日期">
+<form id="date-picker"><label>填表日期<input id="report-date" type="date" required></label><button>確定</button></form>
+</section>
 <section aria-label="計算毛利">
+<div id="categories" class="tabs" role="group" aria-label="產品類別"></div>
 <label>產品<select id="product"><option value="">選擇產品</option></select></label>
 <div class="grid">
 <label>數量<input id="quantity" type="number" inputmode="numeric" min="1" step="1" placeholder="輸入數量"></label>
@@ -25,22 +34,36 @@ const html = `<!doctype html>
 </div>
 <div class="result grid" aria-live="polite">
 <div>總價<output id="total-price">—</output></div>
-<div>整筆毛利<output id="total">—</output><small id="unit"></small></div>
+<div>毛利<output id="total">—</output></div>
+<div>合約毛利<output id="contract">—</output></div>
+<div>贈送數量<output id="bonus">—</output></div>
 </div>
+<button type="button" id="add-deal" disabled>加入成交列表</button>
+</section>
+<section aria-labelledby="deals-heading">
+<h2 id="deals-heading">今日成交列表</h2>
+<p id="selected-date"></p>
+<div class="result grid">
+<div>今日出貨總額<output id="day-total">0.00</output></div>
+<div>今日毛利總額<output id="day-margin">0.00</output></div>
+<div>今日合約毛利總額<output id="day-contract">0.00</output></div>
+</div>
+<ul id="deals"></ul>
 </section>
 <details id="products"><summary>我的產品</summary>
 <form id="editor">
 <label>要編輯的產品<select id="edit"><option value="">新增產品</option></select></label>
 <label>產品名稱<input name="name" maxlength="100" required></label>
+<label>產品類別<select name="category">${categories.map(name => '<option>' + name + '</option>').join('')}</select></label>
 <div class="grid">
-<label>合約價<input name="price" type="number" inputmode="decimal" step="any" min="0" required></label>
-<label>成本<input name="cost" type="number" inputmode="decimal" step="any" min="0" required></label>
+<label>進價<input name="price" type="number" inputmode="decimal" step="any" min="0" required></label>
+<label>成本價<input name="cost" type="number" inputmode="decimal" step="any" min="0" required></label>
 </div>
 <button type="submit">儲存產品</button>
 <button type="button" id="delete-product" hidden>刪除產品</button>
 </form></details>
-<p>這份產品清單是公開共用的，任何訪客都可以編輯。</p>
-<p><small>版本 2026-12-13</small></p>
+<p>產品清單與成交紀錄為公開共用。</p>
+<p><small>版本 2026-12-14</small></p>
 <p id="status" role="status"></p>
 </main><script type="module">
 const product = document.querySelector('#product');
@@ -52,24 +75,39 @@ const deleteProduct = document.querySelector('#delete-product');
 const status = document.querySelector('#status');
 const totalPrice = document.querySelector('#total-price');
 const total = document.querySelector('#total');
-const unit = document.querySelector('#unit');
+const contract = document.querySelector('#contract');
+const bonus = document.querySelector('#bonus');
+const addDeal = document.querySelector('#add-deal');
+const reportDate = document.querySelector('#report-date');
+const datePicker = document.querySelector('#date-picker');
+const categoryTabs = document.querySelector('#categories');
+const dealsList = document.querySelector('#deals');
+const categories = ${JSON.stringify(categories)};
+const amounts = ${amounts.toString()};
 const money = new Intl.NumberFormat('zh-TW', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 let products = [];
+let category = categories[0];
+let activeDate = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Taipei', year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date());
+let saving = false;
+let pendingDeal;
+let reportRequest = 0;
+reportDate.value = activeDate;
+
 function calculate() {
   const row = products.find(row => String(row.id) === product.value);
-  const count = quantity.valueAsNumber;
-  const percent = Number(gift.value);
-  const margin = row ? (row.price - row.cost) / (1 + percent / 100) : null;
-  const validCount = Number.isSafeInteger(count) && count > 0;
-  const price = row?.price * count;
-  totalPrice.textContent = validCount && Number.isFinite(price) ? money.format(price) : '—';
-  unit.textContent = margin === null ? '' : '每單位毛利 ' + money.format(margin);
-  const amount = margin * count;
-  total.textContent = margin !== null && validCount && Number.isFinite(amount) ? money.format(amount) : '—';
+  const result = row && amounts(row, quantity.valueAsNumber, Number(gift.value));
+  totalPrice.textContent = result ? money.format(result.total / 100) : '—';
+  total.textContent = result ? money.format(result.margin / 100) : '—';
+  contract.textContent = result ? money.format(result.contract / 100) : '—';
+  bonus.textContent = result ? String(result.bonus) : '—';
+  addDeal.disabled = !result || reportDate.value !== activeDate || saving;
+  if (row && !row.price_ready) status.textContent = '此產品尚未填寫進價與成本價。';
 }
 function fillEditor() {
   const row = products.find(row => String(row.id) === edit.value);
   for (const key of ['name', 'price', 'cost']) editor.elements[key].value = row?.[key] ?? '';
+  if (row && !row.price_ready) editor.elements.price.value = editor.elements.cost.value = '';
+  editor.elements.category.value = row?.category ?? category;
   deleteProduct.hidden = !row;
 }
 async function api(options, path = '/api/products') {
@@ -79,16 +117,92 @@ async function api(options, path = '/api/products') {
   if (!response.ok) throw new Error(body.error);
   return body;
 }
-async function refresh(selected = product.value) {
-  products = await api();
+function renderProducts(selected = product.value) {
   for (const [select, label] of [[product, '選擇產品'], [edit, '新增產品']]) {
     const previous = select === product ? selected : select.value;
-    select.replaceChildren(new Option(label, ''), ...products.map(row => new Option(row.name, row.id)));
-    select.value = products.some(row => String(row.id) === String(previous)) ? previous : '';
+    const visible = products.filter(row => row.category === category);
+    select.replaceChildren(new Option(label, ''), ...visible.map(row => new Option(row.name, row.id)));
+    select.value = visible.some(row => String(row.id) === String(previous)) ? previous : '';
   }
   if (!products.length) document.querySelector('#products').open = true;
   calculate();
 }
+async function refresh(selected = product.value) {
+  products = await api();
+  renderProducts(selected);
+}
+function selectCategory(name) {
+  category = name;
+  for (const tab of categoryTabs.children) tab.setAttribute('aria-pressed', String(tab.textContent === name));
+  renderProducts();
+  fillEditor();
+}
+for (const name of categories) {
+  const tab = document.createElement('button');
+  tab.type = 'button';
+  tab.textContent = name;
+  tab.setAttribute('aria-pressed', String(name === category));
+  tab.addEventListener('click', () => { status.textContent = ''; selectCategory(name); });
+  categoryTabs.append(tab);
+}
+async function refreshDeals() {
+  const date = activeDate;
+  const request = ++reportRequest;
+  const deals = await api(undefined, '/api/sales?date=' + date);
+  if (request !== reportRequest) return;
+  document.querySelector('#selected-date').textContent = date;
+  for (const [id, key] of [['day-total','total_cents'],['day-margin','margin_cents'],['day-contract','contract_margin_cents']]) {
+    document.getElementById(id).textContent = money.format(deals.reduce((sum, deal) => sum + deal[key], 0) / 100);
+  }
+  dealsList.replaceChildren();
+  if (!deals.length) {
+    const empty = document.createElement('li');
+    empty.textContent = '這一天尚無成交紀錄。';
+    dealsList.append(empty);
+  }
+  for (const deal of deals) {
+    const item = document.createElement('li');
+    item.textContent = deal.product_name + ' × ' + deal.quantity + '（送 ' + deal.bonus_quantity + '，贈品 ' + deal.gift_percent + '%）｜總價 ' + money.format(deal.total_cents / 100) + '｜毛利 ' + money.format(deal.margin_cents / 100) + '｜合約毛利 ' + money.format(deal.contract_margin_cents / 100);
+    const remove = document.createElement('button');
+    remove.textContent = '刪除';
+    remove.addEventListener('click', async () => {
+      if (!confirm('確定刪除這筆成交？')) return;
+      remove.disabled = true;
+      try {
+        await api({method:'DELETE'}, '/api/sales?id=' + deal.id);
+        await refreshDeals();
+      } catch (error) { status.textContent = error.message; remove.disabled = false; }
+    });
+    item.append(remove);
+    dealsList.append(item);
+  }
+}
+reportDate.addEventListener('input', calculate);
+datePicker.addEventListener('submit', async event => {
+  event.preventDefault();
+  activeDate = reportDate.value;
+  document.querySelector('#selected-date').textContent = activeDate;
+  dealsList.replaceChildren();
+  for (const id of ['day-total','day-margin','day-contract']) document.getElementById(id).textContent = '—';
+  calculate();
+  try { await refreshDeals(); } catch (error) { status.textContent = error.message; }
+});
+addDeal.addEventListener('click', async () => {
+  if (addDeal.disabled) return;
+  const entry = {date: activeDate, productId: Number(product.value), quantity: quantity.valueAsNumber, percent: Number(gift.value)};
+  const key = JSON.stringify(entry);
+  if (pendingDeal?.key !== key) pendingDeal = {key, id: crypto.randomUUID()};
+  saving = true;
+  calculate();
+  status.textContent = '';
+  try {
+    await api({method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...entry,id:pendingDeal.id})}, '/api/sales');
+    pendingDeal = undefined;
+    await refreshDeals();
+    status.textContent = '成交已儲存。';
+  } catch (error) { status.textContent = error.message; }
+  finally { saving = false; calculate(); }
+});
 product.addEventListener('change', calculate);
 quantity.addEventListener('input', calculate);
 gift.addEventListener('change', calculate);
@@ -125,6 +239,8 @@ editor.addEventListener('submit', async event => {
     });
     status.textContent = '產品已儲存。';
     try {
+      category = data.category;
+      selectCategory(category);
       await refresh(saved.id);
       edit.value = saved.id;
       fillEditor();
@@ -138,6 +254,7 @@ editor.addEventListener('submit', async event => {
   }
 });
 refresh().catch(error => { status.textContent = error.message; });
+refreshDeals().catch(error => { status.textContent = error.message; });
 </script></body></html>`;
 
 const json = (data, status = 200) => Response.json(data, {
@@ -155,13 +272,14 @@ export default {
       return new Response(html, {headers});
     }
     const productPath = url.pathname.match(/^\/api\/products\/(\d+)$/);
-    if (url.pathname !== '/api/products' && !productPath) {
+    if (url.pathname !== '/api/products' && url.pathname !== '/api/sales' && !productPath) {
       return json({error: '找不到頁面。'}, 404);
     }
     if (request.headers.get('Sec-Fetch-Site') === 'cross-site') {
       return json({error: '無法接受這個請求。'}, 403);
     }
     try {
+      if (url.pathname === '/api/sales') return await handleDailySales(request, env.DB, url, sharedCatalog, json);
       if (productPath) {
         if (request.method !== 'DELETE') return json({error: '不支援的操作。'}, 405);
         const id = Number(productPath[1]);
@@ -172,7 +290,7 @@ export default {
       }
       if (request.method === 'GET') {
         const {results} = await env.DB.prepare(
-          'SELECT id, name, price, cost FROM products WHERE owner = ? ORDER BY name, id'
+          'SELECT id, name, CASE WHEN price_ready THEN price END AS price, CASE WHEN price_ready THEN cost END AS cost, category, price_ready FROM products WHERE owner = ? ORDER BY name, id'
         ).bind(sharedCatalog).all();
         return json(results);
       }
@@ -183,20 +301,21 @@ export default {
       let data;
       try { data = await request.json(); }
       catch { return json({error: '資料格式錯誤。'}, 400); }
-      const {id, price, cost} = data ?? {};
+      const {id, price, cost, category} = data ?? {};
       const name = typeof data?.name === 'string' ? data.name.trim() : '';
-      if (!name || name.length > 100 ||
-          ![price, cost].every(value => Number.isFinite(value) && value >= 0) ||
+      const missingPrices = id === undefined && price === null && cost === null;
+      if (!name || name.length > 100 || !categories.includes(category) ||
+          (!missingPrices && ![price, cost].every(value => Number.isFinite(value) && value >= 0)) ||
           (id !== undefined && (!Number.isSafeInteger(id) || id < 1))) {
         return json({error: '請填寫名稱及有效的非負數字。'}, 400);
       }
       const row = id === undefined
         ? await env.DB.prepare(
-          'INSERT INTO products (owner, name, price, cost, gift) VALUES (?, ?, ?, ?, 0) ON CONFLICT(owner, name) DO NOTHING RETURNING id'
-        ).bind(sharedCatalog, name, price, cost).first()
+          'INSERT INTO products (owner, name, price, cost, gift, category, price_ready) VALUES (?, ?, ?, ?, 0, ?, ?) ON CONFLICT(owner, name) DO NOTHING RETURNING id'
+        ).bind(sharedCatalog, name, price ?? 0, cost ?? 0, category, missingPrices ? 0 : 1).first()
         : await env.DB.prepare(
-          'UPDATE products SET name = ?, price = ?, cost = ? WHERE owner = ? AND id = ? AND NOT EXISTS (SELECT 1 FROM products WHERE owner = ? AND name = ? AND id <> ?) RETURNING id'
-        ).bind(name, price, cost, sharedCatalog, id, sharedCatalog, name, id).first();
+          'UPDATE products SET name = ?, price = ?, cost = ?, category = ?, price_ready = 1 WHERE owner = ? AND id = ? AND NOT EXISTS (SELECT 1 FROM products WHERE owner = ? AND name = ? AND id <> ?) RETURNING id'
+        ).bind(name, price, cost, category, sharedCatalog, id, sharedCatalog, name, id).first();
       return row ? json(row) : json({error: '產品名稱已存在，或要編輯的產品已不存在。'}, 409);
     } catch (error) {
       console.error('Product operation failed', error);
