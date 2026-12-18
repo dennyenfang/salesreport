@@ -40,6 +40,7 @@ button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{
 </div>
 <div class="result grid" aria-live="polite">
 <div>總價<output id="total-price">—</output></div>
+<div>總價毛利<output id="gross-total">—</output></div>
 <div>毛利<output id="total">—</output></div>
 <div>合約毛利<output id="contract">—</output></div>
 <div>贈送數量<output id="bonus">—</output></div>
@@ -102,6 +103,7 @@ const editor = document.querySelector('#editor');
 const deleteProduct = document.querySelector('#delete-product');
 const status = document.querySelector('#status');
 const totalPrice = document.querySelector('#total-price');
+const grossTotal = document.querySelector('#gross-total');
 const total = document.querySelector('#total');
 const contract = document.querySelector('#contract');
 const bonus = document.querySelector('#bonus');
@@ -142,8 +144,10 @@ reportDate.value = activeDate;
 
 function calculate() {
   const row = products.find(row => String(row.id) === product.value);
-  const result = row && amounts(row, quantity.valueAsNumber, Number(gift.value));
+  const percent = Number(gift.value);
+  const result = row && amounts(row, quantity.valueAsNumber, percent);
   totalPrice.textContent = result ? money.format(result.total / 100) : '—';
+  grossTotal.textContent = result ? money.format(result.total / 100 / (1 + percent / 100)) : '—';
   total.textContent = result ? money.format(result.margin / 100) : '—';
   contract.textContent = result ? money.format(result.contract / 100) : '—';
   bonus.textContent = result ? String(result.bonus) : '—';
