@@ -45,6 +45,7 @@ button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{
 <div>贈送數量<output id="bonus">—</output></div>
 </div>
 <button type="button" id="add-deal" disabled>加入成交列表</button>
+<button type="button" id="cancel-deal-edit" hidden>取消修改</button>
 </section>
 <section aria-labelledby="deals-heading">
 <h2 id="deals-heading">今日成交列表</h2>
@@ -60,6 +61,7 @@ button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{
 </table>
 </div>
 <p id="deals-empty" hidden>這一天尚無成交紀錄。</p>
+<button type="button" id="edit-deal" hidden>修改選取的成交</button>
 <button type="button" id="delete-deal" hidden>刪除選取的成交</button>
 </section>
 <section aria-labelledby="monthly-heading">
@@ -115,6 +117,8 @@ const categoryTabs = document.querySelector('#categories');
 const dealsList = document.querySelector('#deals');
 const dealsEmpty = document.querySelector('#deals-empty');
 const deleteDeal = document.querySelector('#delete-deal');
+const editDeal = document.querySelector('#edit-deal');
+const cancelDealEdit = document.querySelector('#cancel-deal-edit');
 const categories = ${JSON.stringify(categories)};
 const amounts = ${amounts.toString()};
 const currentReportDate = ${currentReportDate.toString()};
@@ -133,6 +137,7 @@ let monthlySaving = false;
 let monthlyLoaded = false;
 let monthlyOpening;
 let selectedDeal;
+let editingDeal;
 reportDate.value = activeDate;
 
 function calculate() {
@@ -143,6 +148,7 @@ function calculate() {
   contract.textContent = result ? money.format(result.contract / 100) : '—';
   bonus.textContent = result ? String(result.bonus) : '—';
   addDeal.disabled = !result || reportDate.value !== activeDate || saving;
+  editDeal.disabled = deleteDeal.disabled = cancelDealEdit.disabled = saving;
   if (row && !row.price_ready) status.textContent = '此產品尚未填寫進價與成本價。';
 }
 function fillEditor() {
@@ -257,10 +263,12 @@ monthlyForm.addEventListener('submit', async event => {
   }
 });
 async function refreshDeals() {
-  refreshMonthly().catch(error => { monthlyStatus.textContent = error.message; });
   const date = activeDate;
   const request = ++reportRequest;
-  const deals = await api(undefined, '/api/sales?date=' + date);
+  const [deals] = await Promise.all([
+    api(undefined, '/api/sales?date=' + date),
+    refreshMonthly().catch(error => { monthlyStatus.textContent = error.message; })
+  ]);
   if (request !== reportRequest) return;
   document.querySelector('#selected-date').textContent = date;
   for (const [id, key] of [['day-total','total_cents'],['day-contract','contract_margin_cents']]) {
@@ -269,7 +277,7 @@ async function refreshDeals() {
   dealsList.replaceChildren();
   dealsEmpty.hidden = deals.length > 0;
   selectedDeal = undefined;
-  deleteDeal.hidden = true;
+  editDeal.hidden = deleteDeal.hidden = true;
   for (const deal of deals) {
     const row = document.createElement('tr');
     const name = document.createElement('button');
@@ -281,7 +289,7 @@ async function refreshDeals() {
       row.setAttribute('aria-selected', 'true');
       name.setAttribute('aria-pressed', 'true');
       selectedDeal = deal;
-      deleteDeal.hidden = false;
+      editDeal.hidden = deleteDeal.hidden = false;
     });
     for (const value of [deal.sku || '—', name, money.format(deal.quantity), money.format(deal.price),
       money.format(deal.total_cents / 100), money.format(deal.margin_cents / 100), money.format(deal.contract_margin_cents / 100)]) {
@@ -292,18 +300,49 @@ async function refreshDeals() {
     dealsList.append(row);
   }
 }
+function finishDealEdit() {
+  editingDeal = undefined;
+  addDeal.textContent = '加入成交列表';
+  cancelDealEdit.hidden = true;
+}
+editDeal.addEventListener('click', () => {
+  if (!selectedDeal) return;
+  editingDeal = selectedDeal.id;
+  const item = products.find(row => row.id === selectedDeal.product_id) ??
+    products.find(row => selectedDeal.sku && row.sku === selectedDeal.sku);
+  if (item) selectCategory(item.category);
+  product.value = item?.id ?? '';
+  quantity.value = selectedDeal.quantity;
+  gift.value = selectedDeal.gift_percent;
+  addDeal.textContent = '儲存修改';
+  cancelDealEdit.hidden = false;
+  status.textContent = item ? '儲存修改時，會依所選產品目前的進價、成本及贈送規則重算。'
+    : '原產品已無法選取，請選擇替代產品。';
+  calculate();
+  quantity.focus();
+});
+cancelDealEdit.addEventListener('click', () => {
+  finishDealEdit();
+  quantity.value = '';
+  status.textContent = '';
+  calculate();
+});
 deleteDeal.addEventListener('click', async () => {
-  if (!selectedDeal || !confirm('確定刪除「' + selectedDeal.product_name + '」這筆成交？')) return;
-  deleteDeal.disabled = true;
+  if (saving || !selectedDeal || !confirm('確定刪除「' + selectedDeal.product_name + '」這筆成交？')) return;
+  const id = selectedDeal.id;
+  saving = true;
+  calculate();
   try {
-    await api({method:'DELETE'}, '/api/sales?id=' + selectedDeal.id);
+    await api({method:'DELETE'}, '/api/sales?id=' + id);
+    if (editingDeal === id) finishDealEdit();
     await refreshDeals();
   } catch (error) { status.textContent = error.message; }
-  finally { deleteDeal.disabled = false; }
+  finally { saving = false; calculate(); }
 });
 reportDate.addEventListener('input', calculate);
 async function applyReportDate() {
   if (activeDate !== reportDate.value) {
+    finishDealEdit();
     monthlyRequest++;
     monthlyLoaded = monthlyDirty = false;
     monthlyForm.reset();
@@ -312,9 +351,10 @@ async function applyReportDate() {
     for (const key of monthlyFields) document.getElementById('month-' + key).textContent = '—';
   }
   activeDate = reportDate.value;
+  document.querySelector('#deals-heading').textContent = activeDate === currentDate ? '今日成交列表' : '成交列表';
   document.querySelector('#selected-date').textContent = activeDate;
   dealsList.replaceChildren();
-  dealsEmpty.hidden = deleteDeal.hidden = true;
+  dealsEmpty.hidden = editDeal.hidden = deleteDeal.hidden = true;
   selectedDeal = undefined;
   for (const id of ['day-total','day-contract']) document.getElementById(id).textContent = '—';
   calculate();
@@ -343,12 +383,15 @@ addDeal.addEventListener('click', async () => {
   const entry = {date: activeDate, productId: Number(product.value), quantity: quantity.valueAsNumber, percent: Number(gift.value)};
   const key = JSON.stringify(entry);
   if (pendingDeal?.key !== key) pendingDeal = {key, id: crypto.randomUUID()};
+  const isEdit = Boolean(editingDeal);
+  const id = editingDeal ?? pendingDeal.id;
   saving = true;
   calculate();
   status.textContent = '';
   try {
-    await api({method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...entry,id:pendingDeal.id})}, '/api/sales');
+    await api({method:isEdit ? 'PUT' : 'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...entry,id})}, '/api/sales');
     pendingDeal = undefined;
+    finishDealEdit();
     await refreshDeals();
     status.textContent = '成交已儲存。';
   } catch (error) { status.textContent = error.message; }

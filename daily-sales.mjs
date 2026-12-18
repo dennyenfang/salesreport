@@ -96,7 +96,7 @@ export async function handleDailySales(request, db, url, catalog, json) {
     const date = url.searchParams.get('date');
     if (!validDate(date)) return json({error: '請選擇有效的填表日期。'}, 400);
     const {results} = await db.prepare(
-      `SELECT s.*, COALESCE(s.product_sku, p.sku, '') AS sku,
+      `SELECT s.*, p.id AS product_id, COALESCE(s.product_sku, p.sku, '') AS sku,
               COALESCE(s.unit_price, s.total_cents / 100.0 / s.quantity) AS price
        FROM daily_sales s LEFT JOIN products p ON p.owner = ? AND p.name = s.product_name
        WHERE s.report_date = ? ORDER BY s.rowid`
@@ -106,10 +106,18 @@ export async function handleDailySales(request, db, url, catalog, json) {
   if (request.method === 'DELETE') {
     const id = url.searchParams.get('id');
     if (!id || !/^[a-f0-9-]{36}$/.test(id)) return json({error: '成交編號無效。'}, 400);
-    await db.prepare('DELETE FROM daily_sales WHERE id = ?').bind(id).run();
+    await db.batch([
+      db.prepare(`UPDATE daily_report_overrides
+        SET total = total - s.total_cents, margin = margin - s.margin_cents,
+            contract = contract - s.contract_margin_cents
+        FROM daily_sales s WHERE s.id = ? AND daily_report_overrides.report_date > s.report_date
+        AND daily_report_overrides.report_date < date(s.report_date, 'start of month', '+1 month')`).bind(id),
+      db.prepare('DELETE FROM daily_sales WHERE id = ?').bind(id)
+    ]);
     return json({id});
   }
-  if (request.method !== 'POST') return json({error: '不支援的操作。'}, 405);
+  const updating = request.method === 'PUT';
+  if (!updating && request.method !== 'POST') return json({error: '不支援的操作。'}, 405);
   if (!request.headers.get('Content-Type')?.startsWith('application/json')) {
     return json({error: '無法接受這個請求。'}, 403);
   }
@@ -125,11 +133,28 @@ export async function handleDailySales(request, db, url, catalog, json) {
   if (!product.price_ready) return json({error: '請先補填產品進價與成本價。'}, 400);
   const result = giftPercents.includes(percent) ? amounts(product, quantity, percent) : null;
   if (!result) return json({error: '數量或贈品比例無效。'}, 400);
-  await db.prepare(
-    `INSERT INTO daily_sales (id, report_date, product_name, quantity, bonus_quantity, gift_percent,
+  const write = updating
+    ? db.prepare(`UPDATE daily_sales SET product_name = ?, quantity = ?, bonus_quantity = ?,
+        gift_percent = ?, total_cents = ?, margin_cents = ?, contract_margin_cents = ?, product_sku = ?, unit_price = ?
+        WHERE id = ? AND report_date = ?`).bind(product.name, quantity, result.bonus, percent,
+        result.total, result.margin, result.contract, product.sku ?? '', product.price, id, date)
+    : db.prepare(`INSERT INTO daily_sales (id, report_date, product_name, quantity, bonus_quantity, gift_percent,
        total_cents, margin_cents, contract_margin_cents, product_sku, unit_price)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`
-  ).bind(id, date, product.name, quantity, result.bonus, percent, result.total, result.margin, result.contract,
-    product.sku ?? '', product.price).run();
+    ).bind(id, date, product.name, quantity, result.bonus, percent, result.total, result.margin, result.contract,
+      product.sku ?? '', product.price);
+  // A saved opening already includes all earlier sales. Apply the same delta to later openings in this month.
+  const adjust = db.prepare(`
+    WITH original AS (SELECT * FROM daily_sales WHERE id = ?1)
+    UPDATE daily_report_overrides SET
+      total = total + ?2 - COALESCE((SELECT total_cents FROM original), 0),
+      margin = margin + ?3 - COALESCE((SELECT margin_cents FROM original), 0),
+      contract = contract + ?4 - COALESCE((SELECT contract_margin_cents FROM original), 0)
+    WHERE report_date > ?5 AND report_date < date(?5, 'start of month', '+1 month')
+      AND CASE WHEN ?6 THEN EXISTS (SELECT 1 FROM original WHERE report_date = ?5)
+               ELSE NOT EXISTS (SELECT 1 FROM original) END
+  `).bind(id, result.total, result.margin, result.contract, date, Number(updating));
+  const [, saved] = await db.batch([adjust, write]);
+  if (updating && !saved.meta.changes) return json({error: '這筆成交已不存在，請重新載入。'}, 404);
   return json({id});
 }
