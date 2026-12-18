@@ -61,8 +61,8 @@ button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{
 </table>
 </div>
 <p id="deals-empty" hidden>這一天尚無成交紀錄。</p>
-<button type="button" id="edit-deal" hidden>修改選取的成交</button>
-<button type="button" id="delete-deal" hidden>刪除選取的成交</button>
+<button type="button" id="edit-deal" hidden>修改產品</button>
+<button type="button" id="delete-deal" hidden>刪除產品</button>
 </section>
 <section aria-labelledby="monthly-heading">
 <h2 id="monthly-heading">月業績統計</h2>
