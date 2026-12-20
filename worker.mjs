@@ -5,6 +5,9 @@ const html = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="/momo.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/momo-icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/momo-icon-180.png">
 <title>momo 業務日報表</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#edf3f1;color:#16332e;font:16px system-ui,sans-serif}main{width:min(100% - 32px,520px);margin:40px auto}h1{font-size:2rem;margin:0 0 20px}section,details{border:1px solid #d3e2dd;background:#fff;border-radius:18px;padding:20px;margin:0 0 16px}label{display:block;font-weight:650;margin-bottom:14px}input,select,button{font:inherit;min-height:46px;border-radius:9px}input,select{width:100%;margin-top:6px;border:1px solid #97aca6;padding:9px;color:#16332e;background:#fff}select{appearance:none;padding-right:30px;background:linear-gradient(45deg,transparent 50%,#315851 50%) right 17px center/6px 6px no-repeat,linear-gradient(135deg,#315851 50%,transparent 50%) right 11px center/6px 6px no-repeat}button{border:0;color:white;background:#126453;padding:8px 16px;cursor:pointer}button:disabled{opacity:.55;cursor:wait}summary{font-weight:750;cursor:pointer}form{margin-top:16px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.result{background:#123e36;color:#fff;border-radius:12px;padding:16px}output{display:block;font-size:2rem;font-weight:750;overflow-wrap:anywhere}small{font-size:.875rem}#status{margin-bottom:0}#status:empty{display:none}
@@ -18,9 +21,12 @@ button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{
 <style>
 #monthly-form output{font-size:1.5rem}
 </style>
+<style>
+.app-heading{display:flex;align-items:center;gap:12px;margin-bottom:20px}.app-heading h1{margin:0}.app-heading img{width:52px;height:52px;border-radius:10px;flex-shrink:0}
+</style>
 </head>
 <body><main>
-<h1>momo 業務日報表</h1>
+<header class="app-heading"><h1>momo 業務日報表</h1><img src="/momo-icon-192.png" width="52" height="52" alt=""></header>
 <section aria-label="填表日期">
 <form id="date-picker"><label>填表日期<input id="report-date" type="date" required></label><button>確定</button></form>
 </section>

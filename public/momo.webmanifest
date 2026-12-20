@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "momo 業務日報表",
+  "short_name": "momo 日報",
+  "lang": "zh-Hant",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#edf3f1",
+  "theme_color": "#126453",
+  "icons": [
+    { "src": "/momo-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/momo-icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
