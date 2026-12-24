@@ -110,6 +110,9 @@ const deleteProduct = document.querySelector('#delete-product');
 const status = document.querySelector('#status');
 const totalPrice = document.querySelector('#total-price');
 const grossTotal = document.querySelector('#gross-total');
+function giftAdjustedTotal(totalCents, percent) {
+  return totalCents / (1 + percent / 100);
+}
 const total = document.querySelector('#total');
 const contract = document.querySelector('#contract');
 const bonus = document.querySelector('#bonus');
@@ -153,7 +156,7 @@ function calculate() {
   const percent = Number(gift.value);
   const result = row && amounts(row, quantity.valueAsNumber, percent);
   totalPrice.textContent = result ? money.format(result.total / 100) : '—';
-  grossTotal.textContent = result ? money.format(result.total / 100 / (1 + percent / 100)) : '—';
+  grossTotal.textContent = result ? money.format(giftAdjustedTotal(result.total, percent) / 100) : '—';
   total.textContent = result ? money.format(result.margin / 100) : '—';
   contract.textContent = result ? money.format(result.contract / 100) : '—';
   bonus.textContent = result ? String(result.bonus) : '—';
@@ -281,9 +284,10 @@ async function refreshDeals() {
   ]);
   if (request !== reportRequest) return;
   document.querySelector('#selected-date').textContent = date;
-  for (const [id, key] of [['day-total','total_cents'],['day-contract','contract_margin_cents']]) {
-    document.getElementById(id).textContent = money.format(deals.reduce((sum, deal) => sum + deal[key], 0) / 100);
-  }
+  const shipmentTotal = deals.reduce((sum, deal) => sum + giftAdjustedTotal(deal.total_cents, deal.gift_percent), 0);
+  const contractTotal = deals.reduce((sum, deal) => sum + deal.contract_margin_cents, 0);
+  document.getElementById('day-total').textContent = money.format(shipmentTotal / 100);
+  document.getElementById('day-contract').textContent = money.format(contractTotal / 100);
   dealsList.replaceChildren();
   dealsEmpty.hidden = deals.length > 0;
   selectedDeal = undefined;
