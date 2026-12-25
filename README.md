@@ -15,6 +15,8 @@ Worker 透過 `DB` 綁定讀寫 Cloudflare D1 的 `products` 和 `daily_sales`�
 
 ## 正式站自動部署
 
+每次修改程式時，將 `worker.mjs` 頁尾的版本日期更新為當次修改日期（台北時間，格式為 `YYYY-MM-DD`）。
+
 正式站為 [momo.dennyenfang.workers.dev](https://momo.dennyenfang.workers.dev/)。根目錄的 `wrangler.jsonc` 指定現有 Worker `momo`，並將 `DB` 綁到正式站的 D1 資料庫 `momo-products`。
 
 在 Cloudflare 控制台開啟 **Workers & Pages → momo → Settings → Builds → Connect**，連接 `dennyenfang/salesreport`，將正式分支設定為 `main`，根目錄使用儲存庫根目錄。建置指令留空，部署指令使用預設的 `npx wrangler deploy`。

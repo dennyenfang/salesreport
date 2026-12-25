@@ -102,7 +102,7 @@ button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{
 <button type="button" id="delete-product" hidden>刪除產品</button>
 </form></details>
 <p>產品清單與成交紀錄為公開共用。</p>
-<p><small>版本 2026-12-14</small></p>
+<p><small>版本 2026-12-25</small></p>
 <p id="status" role="status"></p>
 </main><script type="module">
 const product = document.querySelector('#product');
