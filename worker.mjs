@@ -32,6 +32,10 @@ button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{
 </section>
 <section aria-label="計算毛利">
 <div id="categories" class="tabs" role="group" aria-label="產品類別"></div>
+<div class="grid">
+<label>客戶名稱<input id="customer-name" type="text" maxlength="100"></label>
+<button id="change-customer" type="button" style="align-self:center">換客戶</button>
+</div>
 <label>產品<select id="product"><option value="">選擇產品</option></select></label>
 <div class="grid">
 <label>數量<input id="quantity" type="number" inputmode="numeric" min="1" step="1" placeholder="輸入數量"></label>
@@ -63,7 +67,7 @@ button:disabled{cursor:default}button[aria-busy=true]{cursor:wait}.table-scroll{
 </div>
 <div class="table-scroll" tabindex="0" aria-label="成交明細表格">
 <table aria-labelledby="deals-heading">
-<thead><tr><th scope="col">品編</th><th scope="col">產品名稱</th><th scope="col">數量</th><th scope="col">進價</th><th scope="col">總價</th><th scope="col">毛利</th><th scope="col">合約毛利</th></tr></thead>
+<thead><tr><th scope="col">客戶</th><th scope="col">品編</th><th scope="col">產品名稱</th><th scope="col">數量</th><th scope="col">進價</th><th scope="col">總價</th><th scope="col">毛利</th><th scope="col">合約毛利</th></tr></thead>
 <tbody id="deals"></tbody>
 </table>
 </div>
@@ -117,6 +121,8 @@ const total = document.querySelector('#total');
 const contract = document.querySelector('#contract');
 const bonus = document.querySelector('#bonus');
 const addDeal = document.querySelector('#add-deal');
+const customerName = document.querySelector('#customer-name');
+const changeCustomer = document.querySelector('#change-customer');
 const reportDate = document.querySelector('#report-date');
 const datePicker = document.querySelector('#date-picker');
 const monthlyForm = document.querySelector('#monthly-form');
@@ -149,6 +155,7 @@ let monthlyLoaded = false;
 let monthlyOpening;
 let selectedDeal;
 let editingDeal;
+let activeCustomer = '';
 reportDate.value = activeDate;
 
 function calculate() {
@@ -161,6 +168,8 @@ function calculate() {
   contract.textContent = result ? money.format(result.contract / 100) : '—';
   bonus.textContent = result ? String(result.bonus) : '—';
   addDeal.disabled = !result || reportDate.value !== activeDate || saving;
+  customerName.disabled = saving;
+  changeCustomer.disabled = saving || Boolean(editingDeal);
   editDeal.disabled = deleteDeal.disabled = cancelDealEdit.disabled = saving;
   if (row && !row.price_ready) status.textContent = '此產品尚未填寫進價與成本價。';
 }
@@ -305,7 +314,7 @@ async function refreshDeals() {
       selectedDeal = deal;
       editDeal.hidden = deleteDeal.hidden = false;
     });
-    for (const value of [deal.sku || '—', name, money.format(deal.quantity), money.format(deal.price),
+    for (const value of [deal.customer_name || '—', deal.sku || '—', name, money.format(deal.quantity), money.format(deal.price),
       money.format(deal.total_cents / 100), money.format(deal.margin_cents / 100), money.format(deal.contract_margin_cents / 100)]) {
       const cell = document.createElement('td');
       cell.append(value);
@@ -315,17 +324,20 @@ async function refreshDeals() {
   }
 }
 function finishDealEdit() {
+  if (editingDeal) customerName.value = activeCustomer;
   editingDeal = undefined;
   addDeal.textContent = '加入成交列表';
   cancelDealEdit.hidden = true;
 }
 editDeal.addEventListener('click', () => {
   if (!selectedDeal) return;
+  if (!editingDeal) activeCustomer = customerName.value;
   editingDeal = selectedDeal.id;
   const item = products.find(row => row.id === selectedDeal.product_id) ??
     products.find(row => selectedDeal.sku && row.sku === selectedDeal.sku);
   if (item) selectCategory(item.category);
   product.value = item?.id ?? '';
+  customerName.value = selectedDeal.customer_name ?? '';
   quantity.value = selectedDeal.quantity;
   gift.value = selectedDeal.gift_percent;
   addDeal.textContent = '儲存修改';
@@ -334,6 +346,10 @@ editDeal.addEventListener('click', () => {
     : '原產品已無法選取，請選擇替代產品。';
   calculate();
   quantity.focus();
+});
+changeCustomer.addEventListener('click', () => {
+  customerName.value = '';
+  customerName.focus();
 });
 cancelDealEdit.addEventListener('click', () => {
   finishDealEdit();
@@ -394,7 +410,8 @@ document.addEventListener('visibilitychange', () => {
 });
 addDeal.addEventListener('click', async () => {
   if (addDeal.disabled) return;
-  const entry = {date: activeDate, productId: Number(product.value), quantity: quantity.valueAsNumber, percent: Number(gift.value)};
+  const entry = {date: activeDate, productId: Number(product.value), quantity: quantity.valueAsNumber,
+    percent: Number(gift.value), customerName: customerName.value.trim()};
   const key = JSON.stringify(entry);
   if (pendingDeal?.key !== key) pendingDeal = {key, id: crypto.randomUUID()};
   const isEdit = Boolean(editingDeal);

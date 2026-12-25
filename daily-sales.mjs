@@ -122,7 +122,11 @@ export async function handleDailySales(request, db, url, catalog, json) {
     return json({error: '無法接受這個請求。'}, 403);
   }
   const data = await request.json().catch(() => null);
-  const {date, quantity, percent, productId, id} = data ?? {};
+  const {date, quantity, percent, productId, id, customerName} = data ?? {};
+  const customer = typeof customerName === 'string' ? customerName.trim() : '';
+  if (customerName !== undefined && (typeof customerName !== 'string' || customer.length > 100)) {
+    return json({error: '客戶名稱最多可填寫 100 個字元。'}, 400);
+  }
   if (!validDate(date) || !Number.isSafeInteger(productId) || productId < 1 ||
       typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) {
     return json({error: '請確認日期及產品。'}, 400);
@@ -135,14 +139,16 @@ export async function handleDailySales(request, db, url, catalog, json) {
   if (!result) return json({error: '數量或贈品比例無效。'}, 400);
   const write = updating
     ? db.prepare(`UPDATE daily_sales SET product_name = ?, quantity = ?, bonus_quantity = ?,
-        gift_percent = ?, total_cents = ?, margin_cents = ?, contract_margin_cents = ?, product_sku = ?, unit_price = ?
+        gift_percent = ?, total_cents = ?, margin_cents = ?, contract_margin_cents = ?, product_sku = ?, unit_price = ?,
+        customer_name = COALESCE(?, customer_name)
         WHERE id = ? AND report_date = ?`).bind(product.name, quantity, result.bonus, percent,
-        result.total, result.margin, result.contract, product.sku ?? '', product.price, id, date)
+        result.total, result.margin, result.contract, product.sku ?? '', product.price,
+        customerName === undefined ? null : customer, id, date)
     : db.prepare(`INSERT INTO daily_sales (id, report_date, product_name, quantity, bonus_quantity, gift_percent,
-       total_cents, margin_cents, contract_margin_cents, product_sku, unit_price)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`
+       total_cents, margin_cents, contract_margin_cents, product_sku, unit_price, customer_name)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`
     ).bind(id, date, product.name, quantity, result.bonus, percent, result.total, result.margin, result.contract,
-      product.sku ?? '', product.price);
+      product.sku ?? '', product.price, customer);
   // A saved opening already includes all earlier sales. Apply the same delta to later openings in this month.
   const adjust = db.prepare(`
     WITH original AS (SELECT * FROM daily_sales WHERE id = ?1)
