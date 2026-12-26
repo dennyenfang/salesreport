@@ -99,7 +99,10 @@ export async function handleDailySales(request, db, url, catalog, json) {
       `SELECT s.*, p.id AS product_id, COALESCE(s.product_sku, p.sku, '') AS sku,
               COALESCE(s.unit_price, s.total_cents / 100.0 / s.quantity) AS price
        FROM daily_sales s LEFT JOIN products p ON p.owner = ? AND p.name = s.product_name
-       WHERE s.report_date = ? ORDER BY s.rowid`
+       WHERE s.report_date = ?
+       ORDER BY CASE WHEN s.customer_name = '' THEN s.rowid
+                     ELSE MIN(s.rowid) OVER (PARTITION BY s.customer_name) END,
+                s.rowid`
     ).bind(catalog, date).all();
     return json(results);
   }
